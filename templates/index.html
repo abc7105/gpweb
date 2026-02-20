@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能股票决策与交易系统</title>
+    <script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 2em;
+        }
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            padding: 20px;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .card h3 {
+            margin-top: 0;
+            color: #333;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }
+        .temperature-gauge {
+            height: 300px;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        button {
+            padding: 10px 15px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+        .btn-warning {
+            background: #ffc107;
+            color: black;
+        }
+        .table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .table th, .table td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        .table th {
+            background-color: #f2f2f2;
+        }
+        .signals-list {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .signal-item {
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+            background: #f8f9fa;
+        }
+        .signal-high { background: #ffebee; }
+        .signal-medium { background: #fff3e0; }
+        .signal-low { background: #e8f5e8; }
+        .status-running { color: #28a745; font-weight: bold; }
+        .status-stopped { color: #dc3545; font-weight: bold; }
+        .chart-container {
+            height: 400px;
+            margin-top: 20px;
+        }
+        .flex-container {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+        .flex-item {
+            flex: 1;
+            min-width: 300px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>智能股票决策与交易系统</h1>
+            <p>基于QMT数据的实时分析与自动化交易平台</p>
+        </div>
+        
+        <div class="dashboard">
+            <!-- 控制面板 -->
+            <div class="card flex-item">
+                <h3>系统控制</h3>
+                <div class="controls">
+                    <button class="btn-primary" onclick="startDataCollection()">启动数据收集</button>
+                    <button class="btn-danger" onclick="stopDataCollection()">停止数据收集</button>
+                </div>
+                <div class="controls">
+                    <button class="btn-success" onclick="startTrading()">启动交易引擎</button>
+                    <button class="btn-danger" onclick="stopTrading()">停止交易引擎</button>
+                </div>
+                <div style="margin-top: 15px;">
+                    <p><strong>数据收集状态:</strong> <span id="dataCollectionStatus" class="status-stopped">已停止</span></p>
+                    <p><strong>交易引擎状态:</strong> <span id="tradingStatus" class="status-stopped">已停止</span></p>
+                </div>
+            </div>
+            
+            <!-- 市场温度计 -->
+            <div class="card flex-item">
+                <h3>市场温度计</h3>
+                <div id="temperatureGauge" class="temperature-gauge"></div>
+                <div id="temperatureDetails"></div>
+            </div>
+            
+            <!-- 实时交易信号 -->
+            <div class="card flex-item">
+                <h3>实时交易信号</h3>
+                <div class="signals-list" id="tradingSignals"></div>
+            </div>
+            
+            <!-- 投资组合概览 -->
+            <div class="card flex-item">
+                <h3>投资组合概览</h3>
+                <div id="portfolioOverview"></div>
+            </div>
+            
+            <!-- 涨跌幅统计 -->
+            <div class="card flex-item">
+                <h3>涨跌停统计</h3>
+                <div id="limitStatistics"></div>
+            </div>
+            
+            <!-- 强势板块 -->
+            <div class="card flex-item">
+                <h3>强势概念板块 Top 10</h3>
+                <div id="topConcepts"></div>
+            </div>
+            
+            <!-- 强势行业 -->
+            <div class="card flex-item">
+                <h3>强势行业板块 Top 10</h3>
+                <div id="topIndustries"></div>
+            </div>
+            
+            <!-- 历史趋势图 -->
+            <div class="card flex-item" style="grid-column: 1 / -1;">
+                <h3>市场历史趋势</h3>
+                <div class="chart-container" id="historyChart"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 全局变量
+        let socket = io();
+        let temperatureChart = null;
+        let historyChart = null;
+
+        // 连接Socket.IO
+        socket.on('connect', function() {
+            console.log('Connected to server');
+        });
+
+        socket.on('market_temperature_update', function(data) {
+            updateTemperatureGauge(data);
+        });
+
+        socket.on('trading_signals_update', function(signals) {
+            updateTradingSignals(signals);
+        });
+
+        socket.on('portfolio_update', function(portfolio) {
+            updatePortfolioOverview(portfolio);
+        });
+
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initTemperatureGauge();
+            loadInitialData();
+            setInterval(loadHistoricalTrends, 300000); // 每5分钟刷新历史数据
+        });
+
+        // 初始化温度计图表
+        function initTemperatureGauge() {
+            const gaugeDom = document.getElementById('temperatureGauge');
+            temperatureChart = echarts.init(gaugeDom);
+
+            const option = {
+                series: [{
+                    name: '市场温度',
+                    type: 'gauge',
+                    min: 0,
+                    max: 100,
+                    splitNumber: 10,
+                    radius: '90%',
+                    axisLine: {
+                        lineStyle: {
+                            width: 30,
+                            color: [
+                                [0.2, '#67e0e3'],
+                                [0.4, '#37a2da'],
+                                [0.6, '#fd666d'],
+                                [0.8, '#ffca3e'],
+                                [1, '#9fe6b8']
+                            ]
+                        }
+                    },
+                    pointer: {
+                        itemStyle: {
+                            color: 'inherit'
+                        }
+                    },
+                    axisTick: {
+                        distance: -30,
+                        length: 8,
+                        lineStyle: {
+                            color: '#fff',
+                            width: 2
+                        }
+                    },
+                    splitLine: {
+                        distance: -30,
+                        length: 30,
+                        lineStyle: {
+                            color: '#fff',
+                            width: 4
+                        }
+                    },
+                    axisLabel: {
+                        color: 'inherit',
+                        distance: 40,
+                        fontSize: 15
+                    },
+                    detail: {
+                        valueAnimation: true,
+                        formatter: '{value}°C',
+                        color: 'inherit',
+                        fontSize: 30
+                    },
+                    title: {
+                        offsetCenter: [0, '-50%'],
+                        fontSize: 18
+                    },
+                    data: [{
+                        value: 50,
+                        name: '市场温度'
+                    }]
+                }]
+            };
+
+            temperatureChart.setOption(option);
+        }
+
+        // 更新温度计
+        function updateTemperatureGauge(data) {
+            if (!data || !temperatureChart) return;
+            
+            temperatureChart.setOption({
+                series: [{
+                    data: [{
+                        value: data.temperature,
+                        name: '市场温度'
+                    }]
+                }]
+            });
+            
+            // 显示详细信息
+            const detailsDiv = document.getElementById('temperatureDetails');
+            if (data.details) {
+                detailsDiv.innerHTML = `
+                    <p><strong>最新更新:</strong> ${new Date(data.timestamp).toLocaleString()}</p>
+                    <p><strong>总股票数:</strong> ${data.details.total_stocks}</p>
+                    <p><strong>涨停数:</strong> ${data.details.limit_up_total}</p>
+                    <p><strong>跌停数:</strong> ${data.details.limit_down_total}</p>
+                    <p><strong>上涨5%+:</strong> ${data.details.up_5_percent}</p>
+                    <p><strong>下跌5%+:</strong> ${data.details.down_5_percent}</p>
+                `;
+            }
+        }
+
+        // 更新交易信号
+        function updateTradingSignals(signals) {
+            const signalsDiv = document.getElementById('tradingSignals');
+            if (!signals || signals.length === 0) {
+                signalsDiv.innerHTML = '<p>暂无交易信号</p>';
+                return;
+            }
+
+            let html = '';
+            signals.forEach(signal => {
+                const signalClass = signal.strength === 'HIGH' ? 'signal-high' : 
+                                  signal.strength === 'MEDIUM' ? 'signal-medium' : 'signal-low';
+                html += `
+                    <div class="signal-item ${signalClass}">
+                        <strong>${signal.signal}:</strong> ${signal.description}<br>
+                        <small>强度: ${signal.strength} | 时间: ${new Date(signal.timestamp).toLocaleString()}</small>
+                    </div>
+                `;
+            });
+            signalsDiv.innerHTML = html;
+        }
+
+        // 更新投资组合概览
+        function updatePortfolioOverview(portfolio) {
+            const overviewDiv = document.getElementById('portfolioOverview');
+            if (!portfolio) {
+                overviewDiv.innerHTML = '<p>暂无持仓数据</p>';
+                return;
+            }
+
+            overviewDiv.innerHTML = `
+                <p><strong>持仓数量:</strong> ${portfolio.total_positions}</p>
+                <p><strong>总市值:</strong> ¥${portfolio.total_value.toLocaleString(undefined, {maximumFractionDigits: 2})}</p>
+                <p><strong>总盈亏:</strong> ¥${portfolio.total_profit_loss.toLocaleString(undefined, {maximumFractionDigits: 2})}</p>
+                ${portfolio.positions_detail && portfolio.positions_detail.length > 0 ? `
+                <h4>持仓详情:</h4>
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>股票</th>
+                            <th>数量</th>
+                            <th>成本价</th>
+                            <th>当前价</th>
+                            <th>盈亏</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${portfolio.positions_detail.map(pos => `
+                            <tr>
+                                <td>${pos.symbol}<br>${pos.name}</td>
+                                <td>${pos.quantity}</td>
+                                <td>¥${pos.cost_price?.toFixed(2)}</td>
+                                <td>¥${pos.current_price?.toFixed(2)}</td>
+                                <td>¥${pos.profit_loss?.toFixed(2)} (${pos.profit_loss_ratio?.toFixed(2)}%)</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+                ` : ''}
+            `;
+        }
+
+        // 加载初始数据
+        function loadInitialData() {
+            fetch('/api/trading_status')
+                .then(response => response.json())
+                .then(data => {
+                    updateSystemStatus(data);
+                })
+                .catch(error => console.error('Error:', error));
+
+            fetch('/api/market_temperature')
+                .then(response => response.json())
+                .then(data => {
+                    updateTemperatureGauge(data);
+                })
+                .catch(error => console.error('Error:', error));
+
+            fetch('/api/trading_signals')
+                .then(response => response.json())
+                .then(signals => {
+                    updateTradingSignals(signals);
+                })
+                .catch(error => console.error('Error:', error));
+
+            fetch('/api/portfolio_analysis')
+                .then(response => response.json())
+                .then(portfolio => {
+                    updatePortfolioOverview(portfolio);
+                })
+                .catch(error => console.error('Error:', error));
+
+            fetch('/api/limit_statistics')
+                .then(response => response.json())
+                .then(stats => {
+                    updateLimitStatistics(stats);
+                })
+                .catch(error => console.error('Error:', error));
+
+            fetch('/api/top_concepts')
+                .then(response => response.json())
+                .then(concepts => {
+                    updateTopConcepts(concepts);
+                })
+                .catch(error => console.error('Error:', error));
+
+            fetch('/api/top_industries')
+                .then(response => response.json())
+                .then(industries => {
+                    updateTopIndustries(industries);
+                })
+                .catch(error => console.error('Error:', error));
+
+            loadHistoricalTrends();
+        }
+
+        // 更新系统状态显示
+        function updateSystemStatus(status) {
+            const dataStatusEl = document.getElementById('dataCollectionStatus');
+            const tradingStatusEl = document.getElementById('tradingStatus');
+
+            dataStatusEl.textContent = status.is_running ? '运行中' : '已停止';
+            dataStatusEl.className = status.is_running ? 'status-running' : 'status-stopped';
+
+            tradingStatusEl.textContent = status.is_running ? '运行中' : '已停止';
+            tradingStatusEl.className = status.is_running ? 'status-running' : 'status-stopped';
+        }
+
+        // 更新涨跌停统计
+        function updateLimitStatistics(stats) {
+            const statsDiv = document.getElementById('limitStatistics');
+            if (!stats || !stats.summary) {
+                statsDiv.innerHTML = '<p>暂无统计数据</p>';
+                return;
+            }
+
+            const summary = stats.summary;
+            let html = `
+                <p><strong>涨停总数:</strong> ${summary.limit_up_total}</p>
+                <p><strong>跌停总数:</strong> ${summary.limit_down_total}</p>
+                <p><strong>炸板数:</strong> ${summary.炸板_count}</p>
+                <p><strong>上涨5%+:</strong> ${summary.up_5_percent}</p>
+                <p><strong>下跌5%+:</strong> ${summary.down_5_percent}</p>
+            `;
+
+            if (stats.continuous_limits && Object.keys(stats.continuous_limits).length > 0) {
+                html += '<h4>连续涨跌停统计:</h4><ul>';
+                for (const [days, count] of Object.entries(stats.continuous_limits)) {
+                    html += `<li>${days}连板: ${count}只</li>`;
+                }
+                html += '</ul>';
+            }
+
+            statsDiv.innerHTML = html;
+        }
+
+        // 更新强势概念板块
+        function updateTopConcepts(concepts) {
+            const conceptsDiv = document.getElementById('topConcepts');
+            if (!concepts || concepts.length === 0) {
+                conceptsDiv.innerHTML = '<p>暂无数据</p>';
+                return;
+            }
+
+            let html = '<table class="table"><thead><tr><th>排名</th><th>概念</th><th>强度</th><th>涨停数</th><th>平均涨幅</th></tr></thead><tbody>';
+            concepts.forEach((concept, index) => {
+                html += `
+                    <tr>
+                        <td>${index + 1}</td>
+                        <td>${concept.name}</td>
+                        <td>${concept.strength_score.toFixed(2)}</td>
+                        <td>${concept.limit_up_count}</td>
+                        <td>${concept.avg_change_percent.toFixed(2)}%</td>
+                    </tr>
+                `;
+            });
+            html += '</tbody></table>';
+
+            conceptsDiv.innerHTML = html;
+        }
+
+        // 更新强势行业板块
+        function updateTopIndustries(industries) {
+            const industriesDiv = document.getElementById('topIndustries');
+            if (!industries || industries.length === 0) {
+                industriesDiv.innerHTML = '<p>暂无数据</p>';
+                return;
+            }
+
+            let html = '<table class="table"><thead><tr><th>排名</th><th>行业</th><th>强度</th><th>涨停数</th><th>平均涨幅</th></tr></thead><tbody>';
+            industries.forEach((industry, index) => {
+                html += `
+                    <tr>
+                        <td>${index + 1}</td>
+                        <td>${industry.name}</td>
+                        <td>${industry.strength_score.toFixed(2)}</td>
+                        <td>${industry.limit_up_count}</td>
+                        <td>${industry.avg_change_percent.toFixed(2)}%</td>
+                    </tr>
+                `;
+            });
+            html += '</tbody></table>';
+
+            industriesDiv.innerHTML = html;
+        }
+
+        // 加载历史趋势数据
+        function loadHistoricalTrends() {
+            fetch('/api/historical_trends')
+                .then(response => response.json())
+                .then(trends => {
+                    updateHistoryChart(trends);
+                })
+                .catch(error => console.error('Error:', error));
+        }
+
+        // 更新历史趋势图
+        function updateHistoryChart(trends) {
+            if (!trends || trends.length === 0) return;
+
+            const chartDom = document.getElementById('historyChart');
+            if (!historyChart) {
+                historyChart = echarts.init(chartDom);
+            }
+
+            const dates = trends.map(item => item.date);
+            const temperatures = trends.map(item => item.temperature);
+            const limitUps = trends.map(item => item.limit_up_total);
+            const limitDowns = trends.map(item => item.limit_down_total);
+
+            const option = {
+                tooltip: {
+                    trigger: 'axis'
+                },
+                legend: {
+                    data: ['市场温度', '涨停数', '跌停数']
+                },
+                xAxis: {
+                    type: 'category',
+                    data: dates,
+                    axisLabel: {
+                        rotate: 45
+                    }
+                },
+                yAxis: [
+                    {
+                        type: 'value',
+                        name: '温度',
+                        min: 0,
+                        max: 100
+                    },
+                    {
+                        type: 'value',
+                        name: '数量',
+                        position: 'right'
+                    }
+                ],
+                series: [
+                    {
+                        name: '市场温度',
+                        type: 'line',
+                        yAxisIndex: 0,
+                        data: temperatures,
+                        smooth: true
+                    },
+                    {
+                        name: '涨停数',
+                        type: 'bar',
+                        yAxisIndex: 1,
+                        data: limitUps
+                    },
+                    {
+                        name: '跌停数',
+                        type: 'bar',
+                        yAxisIndex: 1,
+                        data: limitDowns
+                    }
+                ]
+            };
+
+            historyChart.setOption(option);
+        }
+
+        // 控制函数
+        function startDataCollection() {
+            fetch('/api/start_data_collection', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({interval: 1})
+            })
+            .then(response => response.json())
+            .then(data => {
+                alert(data.message);
+                // 刷新状态
+                setTimeout(loadInitialData, 1000);
+            })
+            .catch(error => console.error('Error:', error));
+        }
+
+        function stopDataCollection() {
+            fetch('/api/stop_data_collection', {
+                method: 'POST'
+            })
+            .then(response => response.json())
+            .then(data => {
+                alert(data.message);
+                // 刷新状态
+                setTimeout(loadInitialData, 1000);
+            })
+            .catch(error => console.error('Error:', error));
+        }
+
+        function startTrading() {
+            fetch('/api/start_trading', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({interval: 60})
+            })
+            .then(response => response.json())
+            .then(data => {
+                alert(data.message);
+                // 刷新状态
+                setTimeout(loadInitialData, 1000);
+            })
+            .catch(error => console.error('Error:', error));
+        }
+
+        function stopTrading() {
+            fetch('/api/stop_trading', {
+                method: 'POST'
+            })
+            .then(response => response.json())
+            .then(data => {
+                alert(data.message);
+                // 刷新状态
+                setTimeout(loadInitialData, 1000);
+            })
+            .catch(error => console.error('Error:', error));
+        }
+
+        // 页面关闭时断开连接
+        window.addEventListener('beforeunload', function() {
+            socket.disconnect();
+        });
+    </script>
+</body>
+</html>
